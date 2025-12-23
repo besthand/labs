@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>空氣清淨機核心原理模擬 V2.6 (Continuous Control)</title>
+    <style>
+        /* 改為淺色背景：模擬潔淨室/實驗室氛圍 */
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #f0f4f8; /* 淺灰藍色 */
+            font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; 
+            user-select: none;
+        }
+        
+        /* UI 介面層 */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+        /* 頂部標題與數據 */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+        .header-content h1 {
+            color: #2c3e50;
+            margin: 0;
+            font-size: 1.5rem;
+            letter-spacing: 1px;
+            font-weight: 700;
+        }
+        .subtitle {
+            color: #7f8c8d;
+            font-size: 0.8rem;
+            margin-top: 5px;
+        }
+
+        /* 數據儀表板 */
+        .stats-box {
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid #dce4ec;
+            padding: 15px;
+            border-radius: 8px;
+            color: #34495e;
+            font-family: monospace;
+            min-width: 180px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 5px; align-items: center; }
+        .stat-val { font-weight: bold; color: #0077b6; }
+        .efficiency-bar {
+            height: 4px;
+            background: #eee;
+            margin-top: 5px;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+        .efficiency-fill {
+            height: 100%;
+            background: #27ae60;
+            width: 0%;
+            transition: width 0.2s, background-color 0.5s;
+        }
+
+        /* 右側參數控制面板 */
+        .settings-panel {
+            pointer-events: auto;
+            position: absolute;
+            right: 20px;
+            top: 160px;
+            background: rgba(255, 255, 255, 0.9);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #fff;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.05);
+            width: 240px;
+            backdrop-filter: blur(5px);
+        }
+        .control-group { margin-bottom: 20px; }
+        .control-label { 
+            display: flex; 
+            justify-content: space-between; 
+            font-size: 0.85rem; 
+            color: #555; 
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+        input[type=range] {
+            width: 100%;
+            cursor: pointer;
+        }
+        .info-tag {
+            font-size: 0.75rem;
+            color: #999;
+            margin-top: 4px;
+        }
+
+        /* 底部模式切換列 */
+        .controls-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+            pointer-events: auto;
+            margin-bottom: 20px;
+        }
+
+        .controls {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 12px;
+            border-radius: 50px;
+            display: flex;
+            gap: 10px;
+            backdrop-filter: blur(10px);
+            border: 1px solid #fff;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.08);
+        }
+
+        /* 重置按鈕樣式 */
+        .btn-reset {
+            background: white;
+            border: 1px solid #dce4ec;
+            color: #555;
+            width: 45px;
+            height: 45px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+            transition: all 0.3s;
+            font-size: 1.2rem;
+        }
+        .btn-reset:hover {
+            background: #f8f9fa;
+            transform: rotate(180deg);
+            color: #00a8ff;
+        }
+        
+        button {
+            background: #fff;
+            color: #555;
+            border: 1px solid #e0e0e0;
+            padding: 10px 18px; 
+            border-radius: 30px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: all 0.3s ease;
+            font-weight: 600;
+        }
+        button:hover { background: #f8f9fa; color: #333; transform: translateY(-1px); }
+        button.active {
+            background: #00a8ff;
+            color: white;
+            border-color: #00a8ff;
+            box-shadow: 0 4px 10px rgba(0, 168, 255, 0.3);
+        }
+
+        /* 說明文字 */
+        #mode-desc {
+            position: absolute;
+            bottom: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #333;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px 30px;
+            border-radius: 12px;
+            border: 1px solid #eef2f5;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.08);
+            max-width: 600px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        #mode-desc.show { opacity: 1; }
+        .highlight { color: #00a8ff; font-weight: bold; }
+        .warning { color: #e67e22; font-size: 0.85rem; margin-top: 5px; display: block;}
+        
+        /* 互動提示 */
+        .interaction-hint {
+            position: absolute;
+            bottom: 85px;
+            width: 100%;
+            text-align: center;
+            font-size: 0.8rem;
+            color: #95a5a6;
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+    </style>
+    <!-- Import Map for Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <header>
+            <div class="header-content">
+                <h1>AIR PURIFIER LAB <span style="font-size:0.6em; color:#99a; font-weight:normal;">v2.6 Continuous</span></h1>
+                <div class="subtitle">過濾原理視覺化演示系統</div>
+            </div>
+            <div class="stats-box">
+                <div class="stat-row">
+                    <span>即時效率</span> 
+                    <span id="efficiency-val" class="stat-val">99.9%</span>
+                </div>
+                <div class="efficiency-bar">
+                    <div id="efficiency-fill" class="efficiency-fill"></div>
+                </div>
+                <div style="margin: 8px 0; border-top:1px solid #eee;"></div>
+                <div class="stat-row"><span>攔截總數</span> <span id="captured-val" class="stat-val">0</span></div>
+                <div class="stat-row"><span>AQI 模擬</span> <span id="aqi-val" class="stat-val" style="color:#e74c3c;">150</span></div>
+            </div>
+        </header>
+
+        <!-- 右側參數控制 -->
+        <div class="settings-panel">
+            <div class="control-group">
+                <div class="control-label">
+                    <span>風速 (Wind Speed)</span>
+                    <span id="wind-display">1.0 m/s</span>
+                </div>
+                <!-- 改為連續滑桿: 0.5 到 4.0，間隔 0.1 -->
+                <input type="range" id="wind-slider" min="0.5" max="4.0" step="0.1" value="1.0" oninput="window.updateSettings()">
+                <div class="info-tag">越快則接觸時間越短 (0.5~4.0 m/s)</div>
+            </div>
+
+            <div class="control-group">
+                <div class="control-label">
+                    <span>粒徑 (Particle Size)</span>
+                    <span id="size-display">PM 2.5</span>
+                </div>
+                <input type="range" id="size-slider" min="0.3" max="10" step="0.1" value="2.5" oninput="window.updateSettings()">
+                <div class="info-tag">單位: μm (0.3~10)</div>
+            </div>
+        </div>
+
+        <div id="mode-desc"></div>
+        <div class="interaction-hint">⟳ 拖曳畫面旋轉視角 • 滾輪縮放 • 雙擊還原視角</div>
+
+        <div class="controls-container">
+            <div class="controls">
+                <button onclick="window.switchMode('HEPA')" class="active" id="btn-HEPA">HEPA</button>
+                <button onclick="window.switchMode('ION_GEN')" id="btn-ION_GEN">一般靜電</button>
+                <button onclick="window.switchMode('ESP_2S')" id="btn-ESP_2S">雙段式靜電</button>
+                <button onclick="window.switchMode('CARBON')" id="btn-CARBON">活性碳</button>
+                <button onclick="window.switchMode('UV')" id="btn-UV">UVC</button>
+            </div>
+            <button class="btn-reset" onclick="window.resetSimulation()" title="重置模擬">↻</button>
+        </div>
+    </div>
+
+    <!-- Main Module Script -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- 0. 全域變數與設定 ---
+        let particles = [];
+        let activeMode = 'HEPA';
+        let filterGroup; 
+        let frameCount = 0;
+        let capturedCount = 0;
+        let scene, camera, renderer, controls;
+        let materials;
+        let dustGeo, gasGeo, germGeo;
+
+        // 模擬參數
+        let settings = {
+            windSpeed: 1.0, // m/s
+            particleSize: 2.5 // um
+        };
+
+        // 效率矩陣 (連續函數版)
+        const PHYSICS_MODEL = {
+            HEPA: {
+                calc: (speed, size) => {
+                    let eff = 0.99; 
+                    if (size < 0.5) eff = 0.95; // MPPS
+                    if (size > 3) eff = 0.999; 
+                    // HEPA 幾乎不受風速影響，但在極高速下可能有極微量穿透
+                    // 模擬：每增加 1m/s，效率衰減極小
+                    let decay = Math.max(0, (speed - 1) * 0.005);
+                    return eff - decay;
+                }
+            },
+            CARBON: {
+                calc: (speed, size) => {
+                    // 活性碳受風速影響巨大 (Residence Time)
+                    // 基礎 0.95，隨風速線性下降
+                    // 假設 1m/s 時 0.9，3m/s 時 0.5
+                    let baseEff = 0.95;
+                    let decay = (speed - 0.5) * 0.22; 
+                    return Math.max(0.1, baseEff - decay);
+                }
+            },
+            ION_GEN: {
+                // 一般靜電：風速影響大，粒徑影響大
+                calc: (speed, size) => {
+                    let baseEff = 0.90;
+                    // 風速衰減：速度越快越難抓
+                    let speedDecay = (speed - 0.5) * 0.25;
+                    let eff = Math.max(0.1, baseEff - speedDecay);
+                    
+                    // 大顆粒慣性衰減
+                    if (size > 5) eff *= 0.7; 
+                    return eff;
+                }
+            },
+            ESP_2S: {
+                // 雙段式：風速影響較小，比較穩
+                calc: (speed, size) => {
+                    let baseEff = 0.98;
+                    // 風速衰減係數比一般靜電小很多
+                    let speedDecay = (speed - 0.5) * 0.08;
+                    let eff = Math.max(0.2, baseEff - speedDecay);
+                    
+                    if (size > 8) eff *= 0.85;
+                    return eff;
+                }
+            },
+            UV: {
+                calc: (speed, size) => {
+                    // UV 需要照射時間 (Dose = Intensity * Time)
+                    // 時間 = 1 / Speed
+                    // 效率隨速度增加而快速下降
+                    let baseEff = 0.99;
+                    let speedDecay = (speed - 0.5) * 0.20;
+                    return Math.max(0.1, baseEff - speedDecay);
+                }
+            }
+        };
+
+        // --- 1. 粒子類別 (物理引擎) ---
+        class Particle {
+            constructor() {
+                this.mesh = null;
+                this.setTypeBasedOnMode();
+                this.reset(true);
+            }
+
+            setTypeBasedOnMode() {
+                if (this.mesh) scene.remove(this.mesh);
+
+                if (activeMode === 'HEPA' || activeMode.includes('ION') || activeMode.includes('ESP')) {
+                    this.mesh = new THREE.Mesh(dustGeo, materials.dust.clone());
+                    this.type = 'dust';
+                } else if (activeMode === 'CARBON') {
+                    this.mesh = new THREE.Mesh(gasGeo, materials.gas.clone());
+                    this.type = 'gas';
+                } else if (activeMode === 'UV') {
+                    this.mesh = new THREE.Mesh(germGeo, materials.germ.clone());
+                    this.type = 'germ';
+                }
+                
+                scene.add(this.mesh);
+                this.updateScale();
+            }
+
+            updateScale() {
+                let visualScale = 0.5 + (settings.particleSize / 10) * 1.5;
+                if (activeMode === 'CARBON') visualScale = 0.6;
+                this.mesh.scale.setScalar(visualScale);
+            }
+
+            reset(initial = false) {
+                // 視覺速度：將 m/s 映射到場景移動速度
+                // 0.5m/s -> 0.05 units/frame, 4.0m/s -> 0.4 units/frame
+                let baseSpeed = 0.08 * settings.windSpeed; 
+                this.speed = baseSpeed + Math.random() * baseSpeed * 0.2;
+                
+                this.caught = false;
+                this.charged = false; 
+                this.dead = false; 
+
+                // 初始位置
+                let zStart = initial ? (Math.random() * 40 - 20) : -25;
+                
+                this.mesh.position.set(
+                    (Math.random() - 0.5) * 12, 
+                    (Math.random() - 0.5) * 7, 
+                    zStart
+                );
+
+                this.mesh.rotation.set(Math.random()*3, Math.random()*3, 0);
+                
+                // 重設材質
+                if(this.type === 'germ') this.mesh.material = materials.germ.clone();
+                else if(this.type === 'gas') {
+                    this.mesh.material = materials.gas.clone();
+                    this.mesh.material.opacity = 0.8;
+                } else if(this.type === 'dust') {
+                    this.mesh.material = materials.dust.clone();
+                }
+                
+                this.offset = Math.random() * 100; 
+            }
+
+            update() {
+                if (this.caught) {
+                    if (activeMode === 'CARBON') {
+                        this.mesh.scale.multiplyScalar(0.9);
+                        if (this.mesh.scale.x < 0.1) this.reset();
+                    }
+                    return;
+                }
+
+                this.mesh.position.z += this.speed;
+
+                // 擾動隨風速增加
+                let turb = 0.005 * settings.windSpeed;
+                this.mesh.position.x += Math.sin(frameCount * 0.05 * settings.windSpeed + this.offset) * turb;
+                this.mesh.position.y += Math.cos(frameCount * 0.05 * settings.windSpeed + this.offset) * turb;
+                
+                this.mesh.rotation.x += 0.02 * settings.windSpeed;
+                this.mesh.rotation.y += 0.02 * settings.windSpeed;
+
+                const zPos = this.mesh.position.z;
+                let currentEff = PHYSICS_MODEL[activeMode].calc(settings.windSpeed, settings.particleSize);
+                
+                // --- 物理判定邏輯 ---
+
+                // 1. HEPA
+                if (activeMode === 'HEPA') {
+                    if (zPos > -0.5 && zPos < 0.5) {
+                        if (Math.random() < currentEff) {
+                            this.caught = true;
+                            capturedCount++;
+                            window.updateUIStats();
+                        }
+                    }
+                }
+                // 2. CARBON
+                else if (activeMode === 'CARBON') {
+                    if (zPos > -2 && zPos < 2) {
+                        // 步進機率：效率攤提
+                        // 風速越快，通過這段區域的幀數越少，所以單幀捕捉率不需要調整太多
+                        // 但總機率仍需符合 efficiency
+                        let stepProb = 0.15 * currentEff; 
+                        if (Math.random() < stepProb) {
+                            this.caught = true;
+                            this.mesh.material.color.setHex(0x2c3e50);
+                            capturedCount++;
+                            window.updateUIStats();
+                        }
+                    }
+                }
+                // 3. 一般靜電 (ION_GEN)
+                else if (activeMode === 'ION_GEN') {
+                    if (zPos > -2 && zPos < 2) {
+                        if (!this.charged) {
+                            this.mesh.material.color.setHex(0x3498db);
+                            this.charged = true;
+                        }
+                        
+                        let force = 0.1;
+                        if (settings.particleSize > 5) force *= 0.5;
+
+                        this.mesh.position.x += (Math.random()-0.5) * force * 2;
+                        this.mesh.position.y += (Math.random()-0.5) * force * 2;
+
+                        if (Math.random() < currentEff * 0.08) { 
+                            this.caught = true;
+                            capturedCount++;
+                            window.updateUIStats();
+                        }
+                    }
+                }
+                // 4. 雙段式靜電 (ESP_2S)
+                else if (activeMode === 'ESP_2S') {
+                    // 區域 A: 發生極
+                    if (zPos > -4 && zPos < -2) {
+                        if (!this.charged) {
+                             this.mesh.material.color.setHex(0xe74c3c); 
+                             this.charged = true;
+                        }
+                    }
+                    // 區域 B: 收集極
+                    else if (zPos > -1 && zPos < 5) {
+                        const plates = [-4, -2, 0, 2, 4];
+                        let nearestPlateX = 0;
+                        let minDist = Infinity;
+                        
+                        for(let px of plates) {
+                            let d = Math.abs(this.mesh.position.x - px);
+                            if(d < minDist) {
+                                minDist = d;
+                                nearestPlateX = px;
+                            }
+                        }
+
+                        // 吸力 (Force)
+                        // 風速越快，粒子前進越快，側向吸力需更大才能在同樣距離內吸附嗎？
+                        // 不，物理上電場力固定。所以風速快，粒子被吸附的偏移量就會變小 (因為通過時間短)
+                        // 這裡 force 設為常數，粒子速度變快自然會導致偏移量不足以撞板
+                        let force = 0.08; 
+                        if (settings.particleSize > 5) force *= 0.7; 
+                        
+                        let distToPlate = nearestPlateX - this.mesh.position.x;
+                        
+                        if (Math.abs(distToPlate) < 0.2) {
+                             this.caught = true;
+                             this.mesh.position.x = nearestPlateX + (Math.random() > 0.5 ? 0.06 : -0.06); 
+                             capturedCount++;
+                             window.updateUIStats();
+                        } else {
+                             this.mesh.position.x += Math.sign(distToPlate) * force;
+                        }
+                    }
+                }
+                // 5. UV
+                else if (activeMode === 'UV') {
+                    if (zPos > -1 && zPos < 1) {
+                        if (this.mesh.material.emissive) {
+                            if (Math.random() < currentEff) {
+                                this.mesh.material = materials.dead.clone();
+                                capturedCount++; 
+                                window.updateUIStats();
+                            }
+                        }
+                    }
+                }
+
+                if (zPos > 15) {
+                    this.reset();
+                }
+            }
+        }
+
+        // --- 2. 初始化與場景 ---
+        function initApp() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0xf0f4f8, 0.035);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(5, 8, 25); 
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.body.appendChild(renderer.domElement);
+
+            // Controls
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 10;
+            controls.maxDistance = 50;
+            
+            window.addEventListener('dblclick', () => {
+                camera.position.set(5, 8, 25);
+                camera.lookAt(0, 0, 0);
+                controls.reset();
+            });
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+            scene.add(ambientLight);
+            const mainLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            mainLight.position.set(5, 10, 7);
+            scene.add(mainLight);
+            const blueLight = new THREE.PointLight(0x3498db, 1.5, 20);
+            blueLight.position.set(-5, 2, 0);
+            scene.add(blueLight);
+
+            filterGroup = new THREE.Group();
+            scene.add(filterGroup);
+
+            // Geometry Cache
+            dustGeo = new THREE.IcosahedronGeometry(0.15, 0);
+            gasGeo = new THREE.SphereGeometry(0.12, 8, 8);
+            germGeo = new THREE.CapsuleGeometry(0.1, 0.3, 4, 8);
+            
+            materials = {
+                dust: new THREE.MeshPhongMaterial({ color: 0x7f8c8d, flatShading: true }),
+                gas: new THREE.MeshPhongMaterial({ color: 0xf39c12, transparent: true, opacity: 0.8 }),
+                germ: new THREE.MeshPhongMaterial({ color: 0x27ae60, emissive: 0x004400 }),
+                dead: new THREE.MeshPhongMaterial({ color: 0x95a5a6 })
+            };
+
+            // Init Particles
+            const particleCount = 180;
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+
+            createFilter();
+            updateDescription('HEPA');
+            updateRealtimeEfficiency(); 
+            animate();
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // --- 3. Filter Visuals ---
+        function createFilter() {
+            while(filterGroup.children.length > 0){ 
+                filterGroup.remove(filterGroup.children[0]); 
+            }
+
+            if (activeMode === 'HEPA') {
+                const folds = 40;
+                const width = 10;
+                const height = 7;
+                const foldGeo = new THREE.PlaneGeometry(width/folds * 1.5, height);
+                const mat = new THREE.MeshBasicMaterial({ color: 0xd6eaf8, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
+                const wireMat = new THREE.MeshBasicMaterial({ color: 0xbdc3c7, wireframe: true, transparent: true, opacity: 0.5 });
+
+                for(let i=0; i<folds; i++) {
+                    const mesh = new THREE.Mesh(foldGeo, mat);
+                    const wire = new THREE.Mesh(foldGeo, wireMat);
+                    const xPos = (i / folds) * width - (width/2) + (width/folds/2);
+                    mesh.position.set(xPos, 0, 0);
+                    wire.position.set(xPos, 0, 0);
+                    mesh.rotation.y = (i % 2 === 0) ? 0.3 : -0.3;
+                    wire.rotation.y = (i % 2 === 0) ? 0.3 : -0.3;
+                    filterGroup.add(mesh);
+                    filterGroup.add(wire);
+                }
+                const frameGeo = new THREE.BoxGeometry(10.5, 7.5, 1);
+                const frame = new THREE.Mesh(frameGeo, new THREE.MeshBasicMaterial({ color: 0x95a5a6, wireframe: true }));
+                filterGroup.add(frame);
+
+            } else if (activeMode === 'CARBON') {
+                const carbonGeo = new THREE.DodecahedronGeometry(0.3, 0);
+                const carbonMat = new THREE.MeshLambertMaterial({ color: 0x2c3e50 });
+                for(let i=0; i<80; i++) {
+                    const mesh = new THREE.Mesh(carbonGeo, carbonMat);
+                    mesh.position.set((Math.random()-0.5)*9, (Math.random()-0.5)*6, (Math.random()-0.5)*3);
+                    mesh.rotation.set(Math.random(), Math.random(), Math.random());
+                    const s = 0.5 + Math.random();
+                    mesh.scale.set(s,s,s);
+                    filterGroup.add(mesh);
+                }
+
+            } else if (activeMode === 'ION_GEN') {
+                // 一般靜電
+                const needleGeo = new THREE.ConeGeometry(0.2, 2, 8);
+                const needleMat = new THREE.MeshBasicMaterial({ color: 0xf1c40f });
+                const needle = new THREE.Mesh(needleGeo, needleMat);
+                needle.rotation.x = Math.PI / 2;
+                filterGroup.add(needle);
+                const gridHelper = new THREE.GridHelper(10, 5, 0xbdc3c7, 0xbdc3c7);
+                gridHelper.rotation.x = Math.PI / 2;
+                filterGroup.add(gridHelper);
+                const glow = new THREE.PointLight(0xf1c40f, 2, 10);
+                filterGroup.add(glow);
+
+            } else if (activeMode === 'ESP_2S') {
+                // 雙段式靜電 (ESP)
+                
+                // 1. 發生極 (Charging Section)
+                const wireGeo = new THREE.CylinderGeometry(0.02, 0.02, 6, 8);
+                const wireMat = new THREE.MeshBasicMaterial({ color: 0xe74c3c });
+                for(let i=-3; i<=3; i+=1.5) {
+                    const wire = new THREE.Mesh(wireGeo, wireMat);
+                    wire.position.set(i, 0, -3);
+                    filterGroup.add(wire);
+                }
+                const chargeFrame = new THREE.Mesh(new THREE.BoxGeometry(8, 6.5, 1), new THREE.MeshBasicMaterial({color:0x999999, wireframe:true}));
+                chargeFrame.position.z = -3;
+                filterGroup.add(chargeFrame);
+
+                // 2. 收集極 (Collecting Section)
+                const plateGeo = new THREE.BoxGeometry(0.1, 6, 5);
+                const plateMat = new THREE.MeshPhongMaterial({ color: 0x34495e, transparent:true, opacity:0.8 });
+                
+                for(let i=-4; i<=4; i+=2) {
+                    const plate = new THREE.Mesh(plateGeo, plateMat);
+                    plate.position.set(i, 0, 2); 
+                    filterGroup.add(plate);
+                }
+
+                const lineMat = new THREE.LineBasicMaterial({ color: 0x3498db, transparent: true, opacity: 0.2 });
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,-3), new THREE.Vector3(0,0,2)]);
+                const line = new THREE.Line(lineGeo, lineMat);
+                filterGroup.add(line);
+
+            } else if (activeMode === 'UV') {
+                const tubeGeo = new THREE.CylinderGeometry(0.3, 0.3, 7, 32);
+                const tubeMat = new THREE.MeshBasicMaterial({ color: 0x8e44ad }); 
+                const tube = new THREE.Mesh(tubeGeo, tubeMat);
+                tube.rotation.x = Math.PI / 2; tube.rotation.z = Math.PI / 4; 
+                filterGroup.add(tube);
+                const glowGeo = new THREE.CylinderGeometry(0.8, 0.8, 7.2, 32);
+                const glowMat = new THREE.MeshBasicMaterial({ color: 0x9b59b6, transparent: true, opacity: 0.15, side: THREE.BackSide });
+                const glow = new THREE.Mesh(glowGeo, glowMat);
+                glow.rotation.x = Math.PI / 2; glow.rotation.z = Math.PI / 4;
+                filterGroup.add(glow);
+                const uvLight = new THREE.PointLight(0x9b59b6, 3, 15);
+                filterGroup.add(uvLight);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            frameCount++;
+            controls.update(); // Update Controls
+            particles.forEach(p => p.update());
+
+            if (activeMode === 'CARBON') filterGroup.rotation.y = Math.sin(frameCount * 0.005) * 0.05;
+            else if (activeMode === 'UV') {
+                const light = filterGroup.children.find(c => c.type === 'PointLight');
+                if(light) light.intensity = 2 + Math.sin(frameCount * 0.2) * 0.5;
+            }
+            renderer.render(scene, camera);
+        }
+
+        // --- 4. Controls Interaction (Export to Window) ---
+        window.updateSettings = function() {
+            let w = parseFloat(document.getElementById('wind-slider').value);
+            let s = parseFloat(document.getElementById('size-slider').value);
+            settings.windSpeed = w;
+            settings.particleSize = s;
+            
+            document.getElementById('wind-display').innerText = w.toFixed(1) + " m/s";
+            document.getElementById('size-display').innerText = `PM ${s.toFixed(1)}`;
+            
+            particles.forEach(p => {
+                p.updateScale();
+                let baseSpeed = 0.08 * settings.windSpeed;
+                if (!p.caught) p.speed = baseSpeed + Math.random() * baseSpeed * 0.2;
+            });
+            updateRealtimeEfficiency();
+            updateDescription(activeMode);
+        };
+
+        window.switchMode = function(mode) {
+            if (activeMode === mode) return;
+            activeMode = mode;
+            document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+            document.getElementById(`btn-${mode}`).classList.add('active');
+            createFilter();
+            particles.forEach(p => {
+                p.caught = false;
+                p.setTypeBasedOnMode(); 
+                p.reset();
+            });
+            capturedCount = 0;
+            window.updateUIStats();
+            updateDescription(mode);
+            updateRealtimeEfficiency();
+        };
+
+        window.resetSimulation = function() {
+            capturedCount = 0;
+            document.getElementById('aqi-val').innerText = 150;
+            document.getElementById('aqi-val').style.color = "#e74c3c";
+            window.updateUIStats();
+            particles.forEach(p => {
+                p.caught = false;
+                p.reset(true); 
+            });
+        }
+
+        function updateRealtimeEfficiency() {
+            let eff = PHYSICS_MODEL[activeMode].calc(settings.windSpeed, settings.particleSize);
+            let pct = (eff * 100).toFixed(1) + "%";
+            document.getElementById('efficiency-val').innerText = pct;
+            document.getElementById('efficiency-fill').style.width = pct;
+            let fill = document.getElementById('efficiency-fill');
+            if(eff > 0.9) fill.style.backgroundColor = "#27ae60"; 
+            else if(eff > 0.7) fill.style.backgroundColor = "#f39c12"; 
+            else fill.style.backgroundColor = "#e74c3c"; 
+        }
+
+        function updateDescription(mode) {
+            const descEl = document.getElementById('mode-desc');
+            descEl.classList.remove('show');
+            let text = "";
+            let warning = "";
+            let eff = PHYSICS_MODEL[mode].calc(settings.windSpeed, settings.particleSize);
+            
+            // 警告邏輯：效率低於 60%
+            if (eff < 0.6) {
+                if (settings.windSpeed > 2.5) warning = "<span class='warning'>⚠ 警告：風速過高導致接觸時間不足，效率大幅下降！</span>";
+                else if (settings.particleSize > 5 && (mode === 'ION_GEN' || mode === 'ESP_2S')) warning = "<span class='warning'>⚠ 注意：大顆粒慣性過大，電場吸附力下降。</span>";
+            }
+            setTimeout(() => {
+                switch(mode) {
+                    case 'HEPA': text = "<span class='highlight'>HEPA 濾網</span><br>物理攔截。效率穩定，是目前主流的過濾技術。"; break;
+                    case 'CARBON': text = "<span class='highlight'>活性碳吸附</span><br>依靠微孔捕捉分子。高風速會減少接觸時間，影響去除異味效果。"; break;
+                    case 'ION_GEN': text = "<span class='highlight'>一般靜電 (Ionizer)</span><br>結構簡單，使粒子帶電後互相排斥或沉降。收集能力較弱，依賴低風速。"; break;
+                    case 'ESP_2S': text = "<span class='highlight'>雙段式靜電 (Two-Stage ESP)</span><br>工業級標準。前端鎢絲使粒子帶電，後端平行電板強力吸附。粒子會被吸附至最近的極板表面。"; break;
+                    case 'UV': text = "<span class='highlight'>UVC 殺菌</span><br>破壞 DNA。需要足夠的照射劑量，風速過快會導致殺菌不完全。"; break;
+                }
+                descEl.innerHTML = text + warning;
+                descEl.classList.add('show');
+            }, 300);
+        }
+
+        window.updateUIStats = function() {
+            document.getElementById('captured-val').innerText = capturedCount;
+            let currentAQI = parseInt(document.getElementById('aqi-val').innerText);
+            const aqiEl = document.getElementById('aqi-val');
+            if (capturedCount % 10 === 0 && currentAQI > 10) {
+                let eff = PHYSICS_MODEL[activeMode].calc(settings.windSpeed, settings.particleSize);
+                let drop = eff > 0.9 ? 2 : 1;
+                let newVal = currentAQI - drop;
+                aqiEl.innerText = newVal;
+                if(newVal > 100) aqiEl.style.color = "#e74c3c";
+                else if(newVal > 50) aqiEl.style.color = "#f39c12";
+                else aqiEl.style.color = "#27ae60";
+            }
+        }
+
+        initApp();
+    </script>
+</body>
+</html>
